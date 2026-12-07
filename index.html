@@ -80,7 +80,7 @@ form.bar{display:flex;gap:8px;align-items:center;padding:10px max(12px,env(safe-
 <body>
 <div class="app">
   <header>
-    <h1>JARVIS<small id="sub">Gemini · tap the orb to talk</small></h1>
+    <h1>JARVIS<small id="sub">Gemini · say “Talk to me, Jarvis”</small></h1>
     <button class="icon" id="gear" type="button" aria-label="Settings">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
     </button>
@@ -88,14 +88,17 @@ form.bar{display:flex;gap:8px;align-items:center;padding:10px max(12px,env(safe-
   <main>
     <div class="stage">
       <canvas id="orb" aria-label="Talk to JARVIS" role="button" tabindex="0"></canvas>
-      <div class="status" id="status" aria-live="polite">STANDING BY</div>
+      <div class="status" id="status" aria-live="polite">TAP THE ORB TO WAKE HIM</div>
     </div>
     <div class="log" id="log">
-      <div class="empty" id="empty">Tap the orb and speak, or type below.<br><b>“What’s on the news today?”</b></div>
+      <div class="empty" id="empty">Tap the orb once to wake him, then say<br><b>“Talk to me, Jarvis”</b> for the news,<br>or <b>“Jarvis, …”</b> to ask anything.</div>
     </div>
   </main>
   <form class="bar" id="bar" autocomplete="off">
     <input id="text" type="text" placeholder="Ask JARVIS…" enterkeyhint="send" aria-label="Message">
+    <button class="btn round ghost" id="briefBtn" type="button" aria-label="News briefing">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h13v14H6a2 2 0 0 1-2-2z"/><path d="M17 9h3v8a2 2 0 0 1-2 2M7 9h7M7 12.5h7M7 16h4"/></svg>
+    </button>
     <button class="btn round ghost" id="stopBtn" type="button" aria-label="Stop speaking">
       <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
     </button>
@@ -130,10 +133,16 @@ form.bar{display:flex;gap:8px;align-items:center;padding:10px max(12px,env(safe-
       <input id="name" type="text" placeholder="sir">
     </div>
     <div class="field">
+      <label for="city">Your city</label>
+      <input id="city" type="text" placeholder="e.g. Los Angeles">
+      <span class="hint">Used for weather and local news in your briefing.</span>
+    </div>
+    <div class="field">
       <label for="voice">Voice</label>
       <select id="voice"></select>
     </div>
     <div class="field">
+      <div class="row"><input type="checkbox" id="hands"><label for="hands">Hands-free: listen for “Talk to me, Jarvis”</label></div>
       <div class="row"><input type="checkbox" id="search"><label for="search">Search Google for current answers</label></div>
       <div class="row"><input type="checkbox" id="speak"><label for="speak">Speak replies out loud</label></div>
     </div>
@@ -158,10 +167,14 @@ const cfg = {
   name: store.get('name', ''),
   voice: store.get('voice', ''),
   search: store.get('search', true),
-  speak: store.get('speak', true)
+  speak: store.get('speak', true),
+  hands: store.get('hands', true),
+  city: store.get('city', '')
 };
 let history = store.get('history', []);
 let state = 'idle', level = 0, busy = false, rec = null, heard = '';
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let handsOn = false, awaiting = false, awaitTimer = null, restartTimer = null, quietTimer = null;
 
 /* ---------- orb ---------- */
 const cv = $('orb'), ctx = cv.getContext('2d');
@@ -215,9 +228,11 @@ const setState = (s, label) => {
   state = s;
   const st = $('status');
   st.className = 'status ' + s;
-  st.textContent = label || { idle: 'STANDING BY', listening: 'LISTENING…', thinking: 'THINKING…', speaking: 'SPEAKING', error: 'SOMETHING WENT WRONG' }[s];
-  $('micBtn').classList.toggle('on', s === 'listening');
+  st.textContent = label || { idle: handsOn ? 'SAY “TALK TO ME, JARVIS”' : (cfg.hands && SR ? 'TAP THE ORB TO WAKE HIM' : 'STANDING BY'), listening: 'LISTENING…', thinking: 'THINKING…', speaking: 'SPEAKING', error: 'SOMETHING WENT WRONG' }[s];
+  $('micBtn').classList.toggle('on', s === 'listening' || handsOn);
   $('stopBtn').classList.toggle('show', s === 'speaking' || s === 'thinking');
+  // hands-free: start listening again once he has finished talking
+  if (handsOn && !rec && !busy && (s === 'idle' || s === 'error' || (s === 'listening' && awaiting))) { clearTimeout(restartTimer); restartTimer = setTimeout(startLoop, 450); }
 };
 
 /* ---------- conversation log ---------- */
@@ -240,7 +255,7 @@ const addMsg = (who, text, sources) => {
   log.appendChild(d);
   log.scrollTop = log.scrollHeight;
 };
-for (const m of history) addMsg(m.role === 'user' ? 'you' : 'jarvis', m.text);
+for (const m of history) addMsg(m.role === 'user' ? 'you' : 'jarvis', m.shown || m.text);
 
 /* ---------- voice out ---------- */
 const synth = window.speechSynthesis;
@@ -260,7 +275,7 @@ const pickVoice = () => voices.find(v => v.name === cfg.voice)
 const plain = s => s.replace(/```[\s\S]*?```/g, ' (code on screen) ').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[*_#>`~|]/g, '').replace(/\s+/g, ' ').trim();
 let speakQueue = 0;
 const speak = text => {
-  if (!cfg.speak || !synth || !text) { setState('idle'); return; }
+  if (!cfg.speak || !synth || !text) { setState(awaiting ? 'listening' : 'idle'); return; }
   synth.cancel();
   const parts = plain(text).match(/[^.!?]+[.!?]*\s*/g) || [plain(text)];
   const v = pickVoice();
@@ -270,16 +285,20 @@ const speak = text => {
     const u = new SpeechSynthesisUtterance(p.trim());
     if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-GB';
     u.rate = 1.02; u.pitch = 0.95;
-    u.onend = u.onerror = () => { if (--speakQueue <= 0 && state === 'speaking') setState('idle'); };
+    u.onend = u.onerror = () => { if (--speakQueue <= 0 && state === 'speaking') setState(awaiting ? 'listening' : 'idle'); };
     synth.speak(u);
   }
 };
 const unlockAudio = () => { if (synth && !unlockAudio.done) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; synth.speak(u); unlockAudio.done = true; } };
 let aborter = null;
-const stopAll = () => { synth?.cancel(); speakQueue = 0; aborter?.abort(); try { rec?.abort(); } catch {} setState('idle'); };
+const stopAll = () => {
+  synth?.cancel(); speakQueue = 0; aborter?.abort();
+  if (!handsOn) { try { rec?.abort(); } catch {} }
+  setState('idle');
+};
 
 /* ---------- Gemini ---------- */
-const persona = () => `You are JARVIS, a British AI butler in the spirit of a classic film assistant: calm, loyal, dry wit, economy of language. Address the user as "${cfg.name || 'sir'}". Your replies are spoken aloud, so answer in one to three short sentences of plain speech: no markdown, no bullet points, no emoji, no URLs read out. Give longer detail only when asked. If you do not know something current, say so rather than invent it. Today is ${new Date().toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}, local time ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`;
+const persona = () => `You are JARVIS, a British AI butler in the spirit of a classic film assistant: calm, loyal, dry wit, economy of language. Address the user as "${cfg.name || 'sir'}". Your replies are spoken aloud, so answer in one to three short sentences of plain speech: no markdown, no bullet points, no emoji, no URLs read out. Give longer detail only when asked. When asked for news, search for it and relay the latest headlines, most important first, one spoken sentence each, saying roughly when each happened. If you do not know something current, say so rather than invent it.${cfg.city ? ` The user lives in ${cfg.city}; use it for weather and local questions unless they name another place.` : ''} Today is ${new Date().toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}, local time ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`;
 
 const explain = (status, body) => {
   const msg = body?.error?.message || '';
@@ -292,6 +311,8 @@ const explain = (status, body) => {
   if (status === 429) return 'You’ve hit Gemini’s rate limit or free quota. Wait a minute, or try a different model in Settings.';
   return `Gemini error ${status}: ${msg || 'no details'}`;
 };
+
+const briefPrompt = () => `Give me my briefing. Greet me in one short line for the time of day, then ${cfg.city ? `today's weather in ${cfg.city} in one sentence, then ` : ''}the five most important news headlines right now, one spoken sentence each, then one quick interesting thing from tech or sport. Search Google for all of it. Keep the whole briefing under about 45 seconds of speech.`;
 
 const callGemini = async (withSearch) => {
   const contents = history.slice(-24).map(m => ({ role: m.role, parts: [{ text: m.text }] }));
@@ -307,16 +328,17 @@ const callGemini = async (withSearch) => {
   return { res, data };
 };
 
-const ask = async text => {
+// ask(text) sends what was said; ask(shown, prompt) shows one thing and sends another (the briefing)
+const ask = async (text, prompt) => {
   text = text.trim();
   if (!text || busy) return;
   if (!cfg.key) { openSettings(); return; }
   busy = true;
   addMsg('you', text);
-  history.push({ role: 'user', text });
+  history.push(prompt ? { role: 'user', text: prompt, shown: text } : { role: 'user', text });
   setState('thinking');
   try {
-    let { res, data } = await callGemini(cfg.search);
+    let { res, data } = await callGemini(cfg.search || !!prompt);
     if (!res.ok && cfg.search && res.status === 400 && /search|tool/i.test(data?.error?.message || '')) ({ res, data } = await callGemini(false));
     if (!res.ok) throw new Error(explain(res.status, data));
     const cand = data.candidates?.[0];
@@ -334,37 +356,95 @@ const ask = async text => {
       const m = e instanceof TypeError ? 'Couldn’t reach Google. Check your connection.' : e.message;
       addMsg('err', m); setState('error');
     }
-  } finally { busy = false; aborter = null; }
+  } finally {
+    busy = false; aborter = null;
+    if (handsOn && !rec && state !== 'speaking') { clearTimeout(restartTimer); restartTimer = setTimeout(startLoop, 450); }
+  }
 };
 
 /* ---------- voice in ---------- */
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-const listen = () => {
-  unlockAudio();
-  if (state === 'listening') { try { rec?.stop(); } catch {} return; }
-  if (state === 'speaking' || state === 'thinking') { stopAll(); return; }
-  if (!cfg.key) { openSettings(); return; }
-  if (!SR) { $('text').focus(); setState('idle', 'TYPE, OR USE THE KEYBOARD MIC'); return; }
+const blockedMsg = 'Microphone or speech recognition is blocked. On iPhone: Settings › Safari › Microphone, and Settings › General › Keyboard › Enable Dictation. You can also type, or tap the keyboard’s mic.';
+const tail = t => t.length > 48 ? '…' + t.slice(-48) : t;
+
+// one-shot push-to-talk, used when hands-free is off
+const listenOnce = () => {
   heard = '';
   rec = new SR();
   rec.lang = navigator.language || 'en-GB';
   rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
-  rec.onresult = e => {
-    heard = Array.from(e.results).map(r => r[0].transcript).join('');
-    $('status').textContent = heard.length > 48 ? '…' + heard.slice(-48) : heard || 'LISTENING…';
-  };
+  rec.onresult = e => { heard = Array.from(e.results).map(r => r[0].transcript).join(''); $('status').textContent = tail(heard) || 'LISTENING…'; };
   rec.onerror = e => {
-    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { addMsg('err', 'Microphone or speech recognition is blocked. On iPhone: Settings › Safari › Microphone, and Settings › General › Keyboard › Enable Dictation. You can also type, or tap the keyboard’s mic.'); setState('error'); }
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { addMsg('err', blockedMsg); setState('error'); }
     else if (e.error !== 'aborted' && e.error !== 'no-speech') setState('error', 'DIDN’T CATCH THAT');
   };
-  rec.onend = () => { if (state === 'listening') setState('idle'); if (heard.trim()) ask(heard); };
-  try { synth?.cancel(); rec.start(); setState('listening'); } catch { setState('error', 'MIC UNAVAILABLE'); }
+  rec.onend = () => { rec = null; if (state === 'listening') setState('idle'); if (heard.trim()) ask(heard); };
+  try { synth?.cancel(); rec.start(); setState('listening'); } catch { rec = null; setState('error', 'MIC UNAVAILABLE'); }
 };
-cv.addEventListener('click', listen);
-cv.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); listen(); } });
-$('micBtn').addEventListener('click', listen);
+
+// hands-free: listen all the time, act only on "Talk to me, Jarvis" or "Jarvis, …"
+const WAKE = /\b(?:talk to me[,.!]?\s+)?(?:jarvis|jarvys|jervis|javis|jarvas)\b[\s,.!?]*/i;
+const pauseLoop = () => { clearTimeout(restartTimer); clearTimeout(quietTimer); const r = rec; rec = null; if (r) { r.onend = null; try { r.abort(); } catch {} } };
+const endAwait = () => { awaiting = false; clearTimeout(awaitTimer); };
+const startAwait = (show = true) => { awaiting = true; clearTimeout(awaitTimer); awaitTimer = setTimeout(() => { awaiting = false; if (state === 'listening') setState('idle'); }, 12000); if (show) setState('listening'); };
+const handlePhrase = raw => {
+  const t = raw.trim();
+  if (!t) return;
+  if (awaiting) { endAwait(); pauseLoop(); ask(t.replace(WAKE, '').trim() || t); return; }
+  const m = t.match(WAKE);
+  if (!m) { if (state === 'listening') setState('idle'); return; }   // talk not meant for him
+  const cmd = t.slice(m.index + m[0].length).replace(/^[\s,.!?]+/, '').trim();
+  if (cmd.length > 1) { pauseLoop(); ask(cmd); return; }
+  if (/talk to me/i.test(m[0])) { pauseLoop(); ask('Talk to me, Jarvis.', briefPrompt()); return; }
+  pauseLoop(); startAwait(false); speak(`Yes, ${cfg.name || 'sir'}?`);
+};
+const startLoop = () => {
+  clearTimeout(restartTimer);
+  if (!handsOn || rec || busy || state === 'speaking' || state === 'thinking') return;
+  const r = new SR();
+  r.lang = navigator.language || 'en-GB';
+  r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
+  let pending = '';
+  r.onresult = e => {
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const res = e.results[i], t = res[0].transcript;
+      if (res.isFinal) { clearTimeout(quietTimer); pending = ''; handlePhrase(t); if (rec !== r) return; continue; }
+      pending = t;
+      if (awaiting || WAKE.test(t)) { if (state !== 'listening') setState('listening'); $('status').textContent = tail(t.trim()) || 'LISTENING…'; }
+      // iPhone sometimes never marks a phrase final: treat 1.4 s of quiet as the end of it
+      clearTimeout(quietTimer);
+      quietTimer = setTimeout(() => { if (rec === r && pending) { const p = pending; pending = ''; pauseLoop(); handlePhrase(p); if (handsOn && !rec && !busy && state !== 'speaking') restartTimer = setTimeout(startLoop, 300); } }, 1400);
+    }
+  };
+  r.onerror = e => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { handsOn = false; pauseLoop(); addMsg('err', blockedMsg); setState('error'); }
+  };
+  r.onend = () => { if (rec === r) { rec = null; restartTimer = setTimeout(startLoop, 300); } };
+  rec = r;
+  try { r.start(); if (state === 'error') setState('idle'); else if (!awaiting) setState(state); }
+  catch { rec = null; handsOn = false; setState('idle', 'TAP THE ORB TO WAKE HIM'); }
+};
+
+const tapOrb = () => {
+  unlockAudio();
+  if (state === 'speaking' || state === 'thinking') { stopAll(); return; }
+  if (!cfg.key) { openSettings(); return; }
+  if (!SR) { $('text').focus(); setState('idle', 'TYPE, OR USE THE KEYBOARD MIC'); return; }
+  if (!cfg.hands) { if (state === 'listening') { try { rec?.stop(); } catch {} } else listenOnce(); return; }
+  if (!handsOn) { handsOn = true; synth?.cancel(); startLoop(); return; }   // the one tap iPhone requires
+  if (awaiting) { endAwait(); setState('idle'); return; }
+  startAwait();                                                            // tap = "I'm talking to you", no wake word needed
+};
+const brief = () => { unlockAudio(); if (busy) return; if (handsOn) pauseLoop(); synth?.cancel(); ask('Talk to me, Jarvis.', briefPrompt()); };
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && handsOn) { pauseLoop(); endAwait(); synth?.cancel(); }
+  else if (!document.hidden && handsOn) { restartTimer = setTimeout(startLoop, 400); }
+});
+cv.addEventListener('click', tapOrb);
+cv.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tapOrb(); } });
+$('micBtn').addEventListener('click', tapOrb);
+$('briefBtn').addEventListener('click', brief);
 $('stopBtn').addEventListener('click', stopAll);
-$('bar').addEventListener('submit', e => { e.preventDefault(); unlockAudio(); const t = $('text'); const v = t.value; t.value = ''; t.blur(); ask(v); });
+$('bar').addEventListener('submit', e => { e.preventDefault(); unlockAudio(); const t = $('text'); const v = t.value; t.value = ''; t.blur(); if (handsOn) pauseLoop(); ask(v); });
 
 /* ---------- settings ---------- */
 const known = [...$('model').options].map(o => o.value);
@@ -376,7 +456,7 @@ const openSettings = () => {
   else { $('model').value = 'custom'; $('customModel').value = cfg.model; }
   syncModelField();
   $('name').value = cfg.name; $('voice').value = cfg.voice;
-  $('search').checked = cfg.search; $('speak').checked = cfg.speak;
+  $('search').checked = cfg.search; $('speak').checked = cfg.speak; $('hands').checked = cfg.hands; $('city').value = cfg.city;
   $('sheet').classList.add('open');
   setTimeout(() => (cfg.key ? $('model') : $('key')).focus(), 50);
 };
@@ -391,9 +471,10 @@ $('setForm').addEventListener('submit', e => {
   if (k) cfg.key = k;
   cfg.model = $('model').value === 'custom' ? ($('customModel').value.trim() || 'gemini-3.8-flash') : $('model').value;
   cfg.name = $('name').value.trim(); cfg.voice = $('voice').value;
-  cfg.search = $('search').checked; cfg.speak = $('speak').checked;
-  for (const f of ['key', 'model', 'name', 'voice', 'search', 'speak']) store.set(f, cfg[f]);
-  $('sub').textContent = `${cfg.model} · tap the orb to talk`;
+  cfg.search = $('search').checked; cfg.speak = $('speak').checked; cfg.hands = $('hands').checked; cfg.city = $('city').value.trim();
+  if (!cfg.hands && handsOn) { handsOn = false; pauseLoop(); endAwait(); }
+  for (const f of ['key', 'model', 'name', 'voice', 'search', 'speak', 'hands', 'city']) store.set(f, cfg[f]);
+  $('sub').textContent = `${cfg.model} · ${cfg.hands ? 'say “Talk to me, Jarvis”' : 'tap the orb to talk'}`;
   closeSettings(); setState('idle');
 });
 $('forget').addEventListener('click', () => {
@@ -403,7 +484,7 @@ $('forget').addEventListener('click', () => {
   const em = document.createElement('div'); em.className = 'empty'; em.id = 'empty'; em.textContent = 'Key and conversation cleared.'; log.appendChild(em);
   openSettings();
 });
-$('sub').textContent = `${cfg.model} · tap the orb to talk`;
+$('sub').textContent = `${cfg.model} · ${cfg.hands ? 'say “Talk to me, Jarvis”' : 'tap the orb to talk'}`;
 
 /* ---------- home-screen icon, drawn once ---------- */
 try {

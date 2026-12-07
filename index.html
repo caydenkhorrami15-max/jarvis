@@ -88,10 +88,10 @@ form.bar{display:flex;gap:8px;align-items:center;padding:10px max(12px,env(safe-
   <main>
     <div class="stage">
       <canvas id="orb" aria-label="Talk to JARVIS" role="button" tabindex="0"></canvas>
-      <div class="status" id="status" aria-live="polite">TAP THE ORB TO WAKE HIM</div>
+      <div class="status" id="status" aria-live="polite">STARTING…</div>
     </div>
     <div class="log" id="log">
-      <div class="empty" id="empty">Tap the orb once to wake him, then say<br><b>“Talk to me, Jarvis”</b> for the news,<br>or <b>“Jarvis, …”</b> to ask anything.</div>
+      <div class="empty" id="empty">Just say<br><b>“Talk to me, Jarvis”</b> for the news,<br>or <b>“Jarvis, …”</b> to ask anything.</div>
     </div>
   </main>
   <form class="bar" id="bar" autocomplete="off">
@@ -174,6 +174,7 @@ const cfg = {
 let history = store.get('history', []);
 let state = 'idle', level = 0, busy = false, rec = null, heard = '';
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let autoTry = false, quickEnds = 0, wokeAt = 0;
 let handsOn = false, awaiting = false, awaitTimer = null, restartTimer = null, quietTimer = null;
 
 /* ---------- orb ---------- */
@@ -228,7 +229,7 @@ const setState = (s, label) => {
   state = s;
   const st = $('status');
   st.className = 'status ' + s;
-  st.textContent = label || { idle: handsOn ? 'SAY “TALK TO ME, JARVIS”' : (cfg.hands && SR ? 'TAP THE ORB TO WAKE HIM' : 'STANDING BY'), listening: 'LISTENING…', thinking: 'THINKING…', speaking: 'SPEAKING', error: 'SOMETHING WENT WRONG' }[s];
+  st.textContent = label || { idle: handsOn ? 'SAY “TALK TO ME, JARVIS”' : (cfg.hands && SR ? 'TAP ANYWHERE TO WAKE HIM' : 'STANDING BY'), listening: 'LISTENING…', thinking: 'THINKING…', speaking: 'SPEAKING', error: 'SOMETHING WENT WRONG' }[s];
   $('micBtn').classList.toggle('on', s === 'listening' || handsOn);
   $('stopBtn').classList.toggle('show', s === 'speaking' || s === 'thinking');
   // hands-free: start listening again once he has finished talking
@@ -404,7 +405,9 @@ const startLoop = () => {
   r.lang = navigator.language || 'en-GB';
   r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
   let pending = '';
+  r.startedAt = Date.now(); r.gotResult = false;
   r.onresult = e => {
+    r.gotResult = true; autoTry = false; quickEnds = 0;
     for (let i = e.resultIndex; i < e.results.length; i++) {
       const res = e.results[i], t = res[0].transcript;
       if (res.isFinal) { clearTimeout(quietTimer); pending = ''; handlePhrase(t); if (rec !== r) return; continue; }
@@ -416,16 +419,37 @@ const startLoop = () => {
     }
   };
   r.onerror = e => {
-    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { handsOn = false; pauseLoop(); addMsg('err', blockedMsg); setState('error'); }
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+      handsOn = false; pauseLoop();
+      if (autoTry) fallbackWake(); else { addMsg('err', blockedMsg); setState('error'); }
+    }
   };
-  r.onend = () => { if (rec === r) { rec = null; restartTimer = setTimeout(startLoop, 300); } };
+  r.onend = () => {
+    if (rec !== r) return;
+    rec = null;
+    // a session that ends at once without hearing anything means the phone isn't letting us listen
+    quickEnds = (!r.gotResult && Date.now() - r.startedAt < 1500) ? quickEnds + 1 : 0;
+    if (quickEnds >= 3) { handsOn = false; quickEnds = 0; fallbackWake(); return; }
+    restartTimer = setTimeout(startLoop, 300 * (1 + quickEnds));
+  };
   rec = r;
   try { r.start(); if (state === 'error') setState('idle'); else if (!awaiting) setState(state); }
-  catch { rec = null; handsOn = false; setState('idle', 'TAP THE ORB TO WAKE HIM'); }
+  catch { rec = null; handsOn = false; fallbackWake(); }
 };
+
+// no tap needed when the phone allows it; otherwise the first touch anywhere wakes him
+const wakeNow = () => { if (!handsOn && cfg.hands && cfg.key && SR) { handsOn = true; startLoop(); } };
+const wakeOnTouch = e => {
+  unlockAudio();
+  if (handsOn || !cfg.hands || !cfg.key || $('sheet').classList.contains('open')) return;
+  wokeAt = Date.now(); autoTry = false; wakeNow();
+};
+const fallbackWake = () => { autoTry = false; setState('idle', 'TAP ANYWHERE TO WAKE HIM'); };
+document.addEventListener('pointerdown', wakeOnTouch, true);
 
 const tapOrb = () => {
   unlockAudio();
+  if (Date.now() - wokeAt < 600) return;   // this same tap just woke him
   if (state === 'speaking' || state === 'thinking') { stopAll(); return; }
   if (!cfg.key) { openSettings(); return; }
   if (!SR) { $('text').focus(); setState('idle', 'TYPE, OR USE THE KEYBOARD MIC'); return; }
@@ -437,7 +461,7 @@ const tapOrb = () => {
 const brief = () => { unlockAudio(); if (busy) return; if (handsOn) pauseLoop(); synth?.cancel(); ask('Talk to me, Jarvis.', briefPrompt()); };
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && handsOn) { pauseLoop(); endAwait(); synth?.cancel(); }
-  else if (!document.hidden && handsOn) { restartTimer = setTimeout(startLoop, 400); }
+  else if (!document.hidden && handsOn) { autoTry = true; restartTimer = setTimeout(startLoop, 400); }
 });
 cv.addEventListener('click', tapOrb);
 cv.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tapOrb(); } });
@@ -476,6 +500,7 @@ $('setForm').addEventListener('submit', e => {
   for (const f of ['key', 'model', 'name', 'voice', 'search', 'speak', 'hands', 'city']) store.set(f, cfg[f]);
   $('sub').textContent = `${cfg.model} · ${cfg.hands ? 'say “Talk to me, Jarvis”' : 'tap the orb to talk'}`;
   closeSettings(); setState('idle');
+  if (cfg.hands) wakeNow();
 });
 $('forget').addEventListener('click', () => {
   cfg.key = ''; history = [];
@@ -498,7 +523,9 @@ try {
   $('touchIcon').href = ic.toDataURL('image/png');
 } catch {}
 
-if (!cfg.key) openSettings();
+if (!cfg.key) { setState('idle'); openSettings(); }
+else if (cfg.hands && SR) { autoTry = true; wakeNow(); }
+else setState('idle');
 }
 </script>
 </body>

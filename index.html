@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>JARVIS</title>
+<meta name="description" content="A JARVIS-style voice assistant that runs in Safari and answers with Google Gemini, using your own Gemini API key.">
+<meta name="theme-color" content="#03070f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="JARVIS">
+<link rel="apple-touch-icon" id="touchIcon" href="">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE  occasion: a quiet, confident machine in a dark room
+   IDEA   the arc-reactor HUD from a workshop wall: one living orb, captions under it
+   PICTURE a particle sphere that breathes idle, turns gold to listen, flickers to think, swells to speak
+   COLOUR  near-black navy ground, reactor cyan #3fd8ff, gold #f4c25b for listening, soft white text
+   TYPE    Rajdhani for the HUD lettering + Inter for reading
+   LAYOUT  phone: title bar, orb, caption, conversation, input bar pinned at the bottom; wide: orb left, conversation right */
+:root{color-scheme:dark;--bg:#03070f;--bg2:#08111f;--ink:#e8f3ff;--dim:#8aa3bd;--cyan:#3fd8ff;--gold:#f4c25b;--red:#ff6b6b;--line:rgba(120,190,255,.16);--panel:rgba(12,24,42,.82)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:radial-gradient(120% 80% at 50% 18%,#0a1c33 0%,var(--bg) 62%) fixed,var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+button,input,select{font:inherit;color:inherit}
+.app{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto;padding-top:env(safe-area-inset-top,0px)}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px max(16px,env(safe-area-inset-right,0px)) 4px max(16px,env(safe-area-inset-left,0px))}
+h1{font:700 26px/1 Rajdhani,sans-serif;letter-spacing:.18em;margin:0;color:var(--cyan)}
+h1 small{display:block;font:500 13px/1.3 Inter,sans-serif;letter-spacing:0;color:var(--dim);margin-top:4px}
+.icon{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:rgba(20,40,70,.5);display:grid;place-items:center;cursor:pointer}
+.icon:focus-visible,.btn:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+.icon svg{width:22px;height:22px}
+main{display:grid;grid-template-rows:minmax(220px,46%) minmax(0,1fr);min-height:0}
+.stage{position:relative;display:grid;place-items:center;min-height:0}
+#orb{position:absolute;inset:0;width:100%;height:100%;cursor:pointer;touch-action:manipulation}
+.status{position:absolute;bottom:6px;left:0;right:0;text-align:center;font:600 15px/1.2 Rajdhani,sans-serif;letter-spacing:.14em;color:var(--dim);pointer-events:none}
+.status.listening{color:var(--gold)}.status.speaking,.status.thinking{color:var(--cyan)}.status.error{color:var(--red)}
+.log{overflow-y:auto;padding:8px max(16px,env(safe-area-inset-right,0px)) 12px max(16px,env(safe-area-inset-left,0px));display:flex;flex-direction:column;gap:10px;-webkit-overflow-scrolling:touch;mask-image:linear-gradient(to bottom,transparent 0,#000 18px)}
+.msg{max-width:min(620px,88%);padding:10px 14px;border-radius:16px;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.you{align-self:flex-end;background:rgba(244,194,91,.13);border:1px solid rgba(244,194,91,.3);border-bottom-right-radius:4px}
+.msg.jarvis{align-self:flex-start;background:var(--panel);border:1px solid var(--line);border-bottom-left-radius:4px}
+.msg.err{align-self:stretch;max-width:none;background:rgba(255,107,107,.1);border:1px solid rgba(255,107,107,.4);color:#ffd3d3}
+.src{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;white-space:normal}
+.src a{font-size:13px;color:var(--cyan);text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:2px 10px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.empty{margin:auto 0;text-align:center;color:var(--dim);font-size:15px}
+.empty b{color:var(--ink);font-weight:600}
+form.bar{display:flex;gap:8px;align-items:center;padding:10px max(12px,env(safe-area-inset-right,0px)) max(12px,env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px));border-top:1px solid var(--line);background:rgba(3,7,15,.88);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+#text{flex:1;height:46px;border-radius:23px;border:1px solid var(--line);background:rgba(16,32,56,.8);padding:0 16px;font-size:16px}
+#text::placeholder{color:#6f87a2}
+.btn{height:46px;min-width:46px;border-radius:23px;border:0;background:var(--cyan);color:#021018;font-weight:600;padding:0 16px;cursor:pointer}
+.btn.ghost{background:transparent;border:1px solid var(--line);color:var(--ink)}
+.btn.round{width:46px;padding:0;display:grid;place-items:center}
+.btn.round svg{width:22px;height:22px}
+#micBtn.on{background:var(--gold)}
+#stopBtn{display:none}#stopBtn.show{display:grid}
+.sheet{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:flex-end;justify-content:center;z-index:5}
+.sheet.open{display:flex}
+.card{width:min(560px,100%);max-height:92%;overflow-y:auto;background:#0b1626;border:1px solid var(--line);border-radius:20px 20px 0 0;padding:20px max(18px,env(safe-area-inset-right,0px)) max(20px,env(safe-area-inset-bottom,0px)) max(18px,env(safe-area-inset-left,0px))}
+.card h2{font:700 24px/1.1 Rajdhani,sans-serif;letter-spacing:.06em;margin:0 0 6px;color:var(--cyan)}
+.card p{color:var(--dim);font-size:15px;margin:0 0 14px}
+.card a{color:var(--cyan)}
+.field{display:grid;gap:6px;margin-bottom:14px}
+.field label{font-size:14px;font-weight:600}
+.field input,.field select{height:46px;border-radius:12px;border:1px solid var(--line);background:#0f1f36;padding:0 12px;font-size:16px;width:100%}
+.field .hint{font-size:13px;color:var(--dim)}
+.row{display:flex;gap:10px;align-items:center}
+.row input[type=checkbox]{width:22px;height:22px;accent-color:var(--cyan)}
+.actions{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;margin-top:6px}
+@media(min-width:900px){
+  main{grid-template-rows:none;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
+  .log{padding-top:24px;mask-image:none}
+  .sheet{align-items:center}.card{border-radius:20px}
+}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>JARVIS<small id="sub">Gemini · tap the orb to talk</small></h1>
+    <button class="icon" id="gear" type="button" aria-label="Settings">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+    </button>
+  </header>
+  <main>
+    <div class="stage">
+      <canvas id="orb" aria-label="Talk to JARVIS" role="button" tabindex="0"></canvas>
+      <div class="status" id="status" aria-live="polite">STANDING BY</div>
+    </div>
+    <div class="log" id="log">
+      <div class="empty" id="empty">Tap the orb and speak, or type below.<br><b>“What’s on the news today?”</b></div>
+    </div>
+  </main>
+  <form class="bar" id="bar" autocomplete="off">
+    <input id="text" type="text" placeholder="Ask JARVIS…" enterkeyhint="send" aria-label="Message">
+    <button class="btn round ghost" id="stopBtn" type="button" aria-label="Stop speaking">
+      <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+    </button>
+    <button class="btn round" id="micBtn" type="button" aria-label="Speak">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+    </button>
+  </form>
+</div>
+
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="setTitle">
+  <form class="card" id="setForm">
+    <h2 id="setTitle">Settings</h2>
+    <p>Your Gemini key stays on this phone only (saved in Safari’s storage for this site) and is sent only to Google. Get one free at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>.</p>
+    <div class="field">
+      <label for="key">Gemini API key</label>
+      <input id="key" type="password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Paste your key">
+      <span class="hint" id="keyHint">Not set</span>
+    </div>
+    <div class="field">
+      <label for="model">Model</label>
+      <select id="model">
+        <option value="gemini-3.8-flash">Gemini 3.8 Flash (fast, free tier)</option>
+        <option value="gemini-4-hydrogen">Gemini 4 Hydrogen (free tier)</option>
+        <option value="gemini-4-neon">Gemini 4 Neon (paid)</option>
+        <option value="gemini-4-carbon">Gemini 4 Carbon (smartest, paid)</option>
+        <option value="custom">Other…</option>
+      </select>
+      <input id="customModel" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Model ID, e.g. gemini-3.6-flash" hidden>
+    </div>
+    <div class="field">
+      <label for="name">What should he call you?</label>
+      <input id="name" type="text" placeholder="sir">
+    </div>
+    <div class="field">
+      <label for="voice">Voice</label>
+      <select id="voice"></select>
+    </div>
+    <div class="field">
+      <div class="row"><input type="checkbox" id="search"><label for="search">Search Google for current answers</label></div>
+      <div class="row"><input type="checkbox" id="speak"><label for="speak">Speak replies out loud</label></div>
+    </div>
+    <div class="actions">
+      <button class="btn ghost" type="button" id="forget">Forget key &amp; chat</button>
+      <button class="btn" type="submit">Save</button>
+    </div>
+  </form>
+</div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('jarvis.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('jarvis.' + k, JSON.stringify(v)); } catch {} },
+  del(k) { try { localStorage.removeItem('jarvis.' + k); } catch {} }
+};
+const cfg = {
+  key: store.get('key', ''),
+  model: store.get('model', 'gemini-3.8-flash'),
+  name: store.get('name', ''),
+  voice: store.get('voice', ''),
+  search: store.get('search', true),
+  speak: store.get('speak', true)
+};
+let history = store.get('history', []);
+let state = 'idle', level = 0, busy = false, rec = null, heard = '';
+
+/* ---------- orb ---------- */
+const cv = $('orb'), ctx = cv.getContext('2d');
+const N = 900, pts = [];
+for (let i = 0; i < N; i++) {           // Fibonacci sphere
+  const y = 1 - (i / (N - 1)) * 2, r = Math.sqrt(1 - y * y), t = i * 2.399963;
+  pts.push([Math.cos(t) * r, y, Math.sin(t) * r, Math.random()]);
+}
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let W = 0, H = 0, dpr = 1;
+const fit = () => { dpr = Math.min(devicePixelRatio || 1, 2); W = cv.clientWidth; H = cv.clientHeight; cv.width = W * dpr; cv.height = H * dpr; };
+const orbObs = new ResizeObserver(fit); orbObs.observe(cv);
+const tint = { idle: [63, 216, 255], listening: [244, 194, 91], thinking: [170, 230, 255], speaking: [90, 225, 255], error: [255, 107, 107] };
+let col = [63, 216, 255];
+const frame = now => {
+  const t = now / 1000;
+  const target = tint[state] || tint.idle;
+  col = col.map((c, i) => c + (target[i] - c) * 0.08);
+  let want = 0.05 + 0.03 * Math.sin(t * 1.3);
+  if (state === 'listening') want = 0.18 + 0.08 * Math.sin(t * 6);
+  if (state === 'thinking') want = 0.1 + 0.06 * Math.sin(t * 11) * Math.random();
+  if (state === 'speaking') want = 0.2 + 0.18 * Math.abs(Math.sin(t * 7.3) * Math.sin(t * 3.1));
+  level += (want - level) * 0.15;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  const cx = W / 2, cy = H / 2 - 8, R = Math.min(W, H) * 0.26 * (1 + level);
+  const g = ctx.createRadialGradient(cx, cy, R * 0.1, cx, cy, R * 1.9);
+  g.addColorStop(0, `rgba(${col.map(Math.round)},${0.22 + level})`);
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  const a = reduce ? 0.6 : t * (state === 'thinking' ? 0.9 : 0.25), ca = Math.cos(a), sa = Math.sin(a), tl = 0.35, ct = Math.cos(tl), st = Math.sin(tl);
+  for (const p of pts) {
+    const wob = 1 + level * 0.6 * Math.sin(p[3] * 40 + t * 3);
+    let x = p[0] * ca - p[2] * sa, z = p[0] * sa + p[2] * ca, y = p[1];
+    const y2 = y * ct - z * st; z = y * st + z * ct; y = y2;
+    const s = 1 / (1.9 - z * 0.6), px = cx + x * R * wob * s * 1.3, py = cy + y * R * wob * s * 1.3;
+    const al = (0.25 + 0.75 * (z + 1) / 2) * (state === 'thinking' && p[3] > 0.92 ? 1.6 : 1);
+    ctx.fillStyle = `rgba(${col.map(Math.round)},${Math.min(al, 1)})`;
+    const sz = (0.6 + (z + 1) * 0.7) * (W < 420 ? 0.9 : 1.1);
+    ctx.fillRect(px, py, sz, sz);
+  }
+  ctx.strokeStyle = `rgba(${col.map(Math.round)},0.35)`; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.arc(cx, cy, R * 1.36, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx, cy, R * 1.44, a, a + 1.2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx, cy, R * 1.44, a + Math.PI, a + Math.PI + 1.2); ctx.stroke();
+  requestAnimationFrame(frame);
+};
+requestAnimationFrame(frame);
+
+const setState = (s, label) => {
+  state = s;
+  const st = $('status');
+  st.className = 'status ' + s;
+  st.textContent = label || { idle: 'STANDING BY', listening: 'LISTENING…', thinking: 'THINKING…', speaking: 'SPEAKING', error: 'SOMETHING WENT WRONG' }[s];
+  $('micBtn').classList.toggle('on', s === 'listening');
+  $('stopBtn').classList.toggle('show', s === 'speaking' || s === 'thinking');
+};
+
+/* ---------- conversation log ---------- */
+const log = $('log');
+const addMsg = (who, text, sources) => {
+  $('empty')?.remove();
+  const d = document.createElement('div');
+  d.className = 'msg ' + who;
+  d.textContent = text;
+  if (sources && sources.length) {
+    const s = document.createElement('div'); s.className = 'src';
+    for (const src of sources.slice(0, 4)) {
+      const a = document.createElement('a');
+      a.href = src.uri; a.target = '_blank'; a.rel = 'noopener';
+      a.textContent = src.title || new URL(src.uri).hostname;
+      s.appendChild(a);
+    }
+    d.appendChild(s);
+  }
+  log.appendChild(d);
+  log.scrollTop = log.scrollHeight;
+};
+for (const m of history) addMsg(m.role === 'user' ? 'you' : 'jarvis', m.text);
+
+/* ---------- voice out ---------- */
+const synth = window.speechSynthesis;
+let voices = [];
+const loadVoices = () => {
+  if (!synth) return;
+  voices = synth.getVoices().filter(v => /^en/i.test(v.lang));
+  const sel = $('voice'); sel.textContent = '';
+  const auto = new Option('Automatic (British if available)', ''); sel.add(auto);
+  for (const v of voices) sel.add(new Option(`${v.name} — ${v.lang}`, v.name));
+  sel.value = cfg.voice;
+};
+if (synth) { loadVoices(); synth.addEventListener?.('voiceschanged', loadVoices); }
+const pickVoice = () => voices.find(v => v.name === cfg.voice)
+  || voices.find(v => v.lang === 'en-GB' && /daniel|arthur|oliver|male/i.test(v.name))
+  || voices.find(v => v.lang === 'en-GB') || null;
+const plain = s => s.replace(/```[\s\S]*?```/g, ' (code on screen) ').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[*_#>`~|]/g, '').replace(/\s+/g, ' ').trim();
+let speakQueue = 0;
+const speak = text => {
+  if (!cfg.speak || !synth || !text) { setState('idle'); return; }
+  synth.cancel();
+  const parts = plain(text).match(/[^.!?]+[.!?]*\s*/g) || [plain(text)];
+  const v = pickVoice();
+  speakQueue = parts.length;
+  setState('speaking');
+  for (const p of parts) {
+    const u = new SpeechSynthesisUtterance(p.trim());
+    if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-GB';
+    u.rate = 1.02; u.pitch = 0.95;
+    u.onend = u.onerror = () => { if (--speakQueue <= 0 && state === 'speaking') setState('idle'); };
+    synth.speak(u);
+  }
+};
+const unlockAudio = () => { if (synth && !unlockAudio.done) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; synth.speak(u); unlockAudio.done = true; } };
+let aborter = null;
+const stopAll = () => { synth?.cancel(); speakQueue = 0; aborter?.abort(); try { rec?.abort(); } catch {} setState('idle'); };
+
+/* ---------- Gemini ---------- */
+const persona = () => `You are JARVIS, a British AI butler in the spirit of a classic film assistant: calm, loyal, dry wit, economy of language. Address the user as "${cfg.name || 'sir'}". Your replies are spoken aloud, so answer in one to three short sentences of plain speech: no markdown, no bullet points, no emoji, no URLs read out. Give longer detail only when asked. If you do not know something current, say so rather than invent it. Today is ${new Date().toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}, local time ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`;
+
+const explain = (status, body) => {
+  const msg = body?.error?.message || '';
+  const reason = JSON.stringify(body?.error?.details || '');
+  if (status === 401 && /ACCESS_TOKEN_TYPE_UNSUPPORTED/.test(reason))
+    return 'Google rejected this key type (a known problem with some new keys starting “AQ.”). Create a new key in a new project at aistudio.google.com/apikey and paste it in Settings.';
+  if (status === 400 && /API key not valid|API_KEY_INVALID/i.test(msg + reason)) return 'That API key isn’t valid. Check it in Settings.';
+  if (status === 401 || status === 403) return 'Google refused the key (' + (msg || status) + '). Check it in Settings, or make a new one at aistudio.google.com/apikey.';
+  if (status === 404) return `The model “${cfg.model}” wasn’t found. Pick another in Settings.`;
+  if (status === 429) return 'You’ve hit Gemini’s rate limit or free quota. Wait a minute, or try a different model in Settings.';
+  return `Gemini error ${status}: ${msg || 'no details'}`;
+};
+
+const callGemini = async (withSearch) => {
+  const contents = history.slice(-24).map(m => ({ role: m.role, parts: [{ text: m.text }] }));
+  const body = { system_instruction: { parts: [{ text: persona() }] }, contents, generationConfig: { maxOutputTokens: 2048 } };
+  if (withSearch) body.tools = [{ google_search: {} }];
+  aborter = new AbortController();
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent`, {
+    method: 'POST', signal: aborter.signal,
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.key },
+    body: JSON.stringify(body)
+  });
+  const data = await res.json().catch(() => ({}));
+  return { res, data };
+};
+
+const ask = async text => {
+  text = text.trim();
+  if (!text || busy) return;
+  if (!cfg.key) { openSettings(); return; }
+  busy = true;
+  addMsg('you', text);
+  history.push({ role: 'user', text });
+  setState('thinking');
+  try {
+    let { res, data } = await callGemini(cfg.search);
+    if (!res.ok && cfg.search && res.status === 400 && /search|tool/i.test(data?.error?.message || '')) ({ res, data } = await callGemini(false));
+    if (!res.ok) throw new Error(explain(res.status, data));
+    const cand = data.candidates?.[0];
+    const reply = (cand?.content?.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join('').trim();
+    if (!reply) throw new Error(cand?.finishReason === 'SAFETY' ? 'Gemini declined to answer that one.' : 'Gemini sent back an empty reply. Try again.');
+    const sources = (cand.groundingMetadata?.groundingChunks || []).map(c => c.web).filter(w => w && /^https:/.test(w.uri || ''));
+    history.push({ role: 'model', text: reply });
+    store.set('history', history.slice(-60));
+    addMsg('jarvis', reply, sources);
+    speak(reply);
+  } catch (e) {
+    history.pop();
+    if (e.name === 'AbortError') { setState('idle'); }
+    else {
+      const m = e instanceof TypeError ? 'Couldn’t reach Google. Check your connection.' : e.message;
+      addMsg('err', m); setState('error');
+    }
+  } finally { busy = false; aborter = null; }
+};
+
+/* ---------- voice in ---------- */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const listen = () => {
+  unlockAudio();
+  if (state === 'listening') { try { rec?.stop(); } catch {} return; }
+  if (state === 'speaking' || state === 'thinking') { stopAll(); return; }
+  if (!cfg.key) { openSettings(); return; }
+  if (!SR) { $('text').focus(); setState('idle', 'TYPE, OR USE THE KEYBOARD MIC'); return; }
+  heard = '';
+  rec = new SR();
+  rec.lang = navigator.language || 'en-GB';
+  rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
+  rec.onresult = e => {
+    heard = Array.from(e.results).map(r => r[0].transcript).join('');
+    $('status').textContent = heard.length > 48 ? '…' + heard.slice(-48) : heard || 'LISTENING…';
+  };
+  rec.onerror = e => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { addMsg('err', 'Microphone or speech recognition is blocked. On iPhone: Settings › Safari › Microphone, and Settings › General › Keyboard › Enable Dictation. You can also type, or tap the keyboard’s mic.'); setState('error'); }
+    else if (e.error !== 'aborted' && e.error !== 'no-speech') setState('error', 'DIDN’T CATCH THAT');
+  };
+  rec.onend = () => { if (state === 'listening') setState('idle'); if (heard.trim()) ask(heard); };
+  try { synth?.cancel(); rec.start(); setState('listening'); } catch { setState('error', 'MIC UNAVAILABLE'); }
+};
+cv.addEventListener('click', listen);
+cv.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); listen(); } });
+$('micBtn').addEventListener('click', listen);
+$('stopBtn').addEventListener('click', stopAll);
+$('bar').addEventListener('submit', e => { e.preventDefault(); unlockAudio(); const t = $('text'); const v = t.value; t.value = ''; t.blur(); ask(v); });
+
+/* ---------- settings ---------- */
+const known = [...$('model').options].map(o => o.value);
+const syncModelField = () => { $('customModel').hidden = $('model').value !== 'custom'; };
+const openSettings = () => {
+  $('key').value = '';
+  $('keyHint').textContent = cfg.key ? `Saved (ends in …${cfg.key.slice(-4)}). Leave blank to keep it.` : 'Not set yet. Paste it here.';
+  if (known.includes(cfg.model)) { $('model').value = cfg.model; $('customModel').value = ''; }
+  else { $('model').value = 'custom'; $('customModel').value = cfg.model; }
+  syncModelField();
+  $('name').value = cfg.name; $('voice').value = cfg.voice;
+  $('search').checked = cfg.search; $('speak').checked = cfg.speak;
+  $('sheet').classList.add('open');
+  setTimeout(() => (cfg.key ? $('model') : $('key')).focus(), 50);
+};
+const closeSettings = () => $('sheet').classList.remove('open');
+$('model').addEventListener('change', syncModelField);
+$('gear').addEventListener('click', openSettings);
+$('sheet').addEventListener('click', e => { if (e.target === $('sheet')) closeSettings(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSettings(); });
+$('setForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const k = $('key').value.trim();
+  if (k) cfg.key = k;
+  cfg.model = $('model').value === 'custom' ? ($('customModel').value.trim() || 'gemini-3.8-flash') : $('model').value;
+  cfg.name = $('name').value.trim(); cfg.voice = $('voice').value;
+  cfg.search = $('search').checked; cfg.speak = $('speak').checked;
+  for (const f of ['key', 'model', 'name', 'voice', 'search', 'speak']) store.set(f, cfg[f]);
+  $('sub').textContent = `${cfg.model} · tap the orb to talk`;
+  closeSettings(); setState('idle');
+});
+$('forget').addEventListener('click', () => {
+  cfg.key = ''; history = [];
+  store.del('key'); store.del('history');
+  log.textContent = '';
+  const em = document.createElement('div'); em.className = 'empty'; em.id = 'empty'; em.textContent = 'Key and conversation cleared.'; log.appendChild(em);
+  openSettings();
+});
+$('sub').textContent = `${cfg.model} · tap the orb to talk`;
+
+/* ---------- home-screen icon, drawn once ---------- */
+try {
+  const ic = document.createElement('canvas'); ic.width = ic.height = 180;
+  const c = ic.getContext('2d');
+  c.fillStyle = '#03070f'; c.fillRect(0, 0, 180, 180);
+  const gg = c.createRadialGradient(90, 90, 8, 90, 90, 80);
+  gg.addColorStop(0, '#bff3ff'); gg.addColorStop(0.35, '#3fd8ff'); gg.addColorStop(1, 'rgba(63,216,255,0)');
+  c.fillStyle = gg; c.beginPath(); c.arc(90, 90, 80, 0, 7); c.fill();
+  c.strokeStyle = '#3fd8ff'; c.lineWidth = 4; c.beginPath(); c.arc(90, 90, 62, 0, 7); c.stroke();
+  $('touchIcon').href = ic.toDataURL('image/png');
+} catch {}
+
+if (!cfg.key) openSettings();
+}
+</script>
+</body>
+</html>

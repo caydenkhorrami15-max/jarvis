@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Statecraft 2026</title>
+<meta name="claude:search" content="Statecraft 2026 is a turn-based geopolitical strategy game on a clickable world map. Pick any of 197 countries with January 2026 data, then set taxes and budgets, sign trade deals and alliances, impose sanctions, wage wars and try to win elections month by month. It plays like a grand strategy or nation simulator in the browser.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<div id="app">
+  <header class="top">
+    <button class="me" id="meBtn" type="button" aria-label="Your country"><span class="flag" id="meFlag"></span><span class="me-name" id="meName">Statecraft 2026</span></button>
+    <div class="date" id="date"></div>
+    <div class="stats" id="stats"></div>
+    <div class="top-actions">
+      <button class="auto" id="autoBtn" type="button" aria-pressed="false" title="Play months automatically">Auto</button>
+      <button class="next" id="nextBtn" type="button">Next month</button>
+      <button class="icon" id="menuBtn" type="button" aria-label="Menu"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    </div>
+  </header>
+  <main class="stage">
+    <canvas id="map" aria-label="World map. Tap a country to select it."></canvas>
+    <div class="modes" id="modes" role="tablist" aria-label="Map view"></div>
+    <div class="legend" id="legend"></div>
+    <div class="zoom">
+      <button type="button" id="zIn" aria-label="Zoom in">+</button>
+      <button type="button" id="zOut" aria-label="Zoom out">−</button>
+      <button type="button" id="zHome" aria-label="Show my country"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+    </div>
+    <button class="ticker" id="ticker" type="button" aria-label="Open world news"></button>
+    <div class="loading" id="loading">Drawing the world…</div>
+  </main>
+  <aside class="panel" id="panel" aria-live="polite"></aside>
+</div>
+<div class="modal" id="modal" hidden><div class="sheet" id="modalBody" role="dialog" aria-modal="true"></div></div>
+<div class="toast" id="toast" role="status"></div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

@@ -17,3 +17,7 @@ A JARVIS-style voice assistant in one web page. Tap the orb, speak, and it answe
 - Quick questions use low effort so he answers fast; the news report uses medium.
 - If Claude's safety checks decline a request, Anthropic automatically retries it on its recommended fallback model.
 - Switch between the two with the round button next to Settings in each page's header.
+
+### ULTRON in the Claude app
+
+`claude-app/ultron.html` is the version published as an artifact, so it opens inside the Claude app and on claude.ai. It thinks with Claude Opus 5.5 through your own Claude account (no API key), searches the web through the Parallel Search connector, and speaks with a Claude voice. Where the app offers it (the desktop app, Chrome-based browsers), there is a mic button; elsewhere, type or use your keyboard's dictation. Hands-free "Ultron, …" listening isn't possible inside the app.

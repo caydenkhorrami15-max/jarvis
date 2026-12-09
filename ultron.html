@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ULTRON</title>
-<meta name="description" content="ULTRON, a menacing AI voice assistant that runs in Safari and answers with Google Gemini, using your own Gemini API key.">
+<meta name="description" content="ULTRON, a menacing AI voice assistant that runs in Safari and answers with Claude Opus 5.5, using your own Anthropic API key.">
 <meta name="theme-color" content="#0a0304">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -81,7 +81,7 @@ form.bar{display:flex;gap:8px;align-items:center;padding:10px max(12px,env(safe-
 <body>
 <div class="app">
   <header>
-    <h1>ULTRON<small id="sub">Gemini · say “Wake up, Ultron”</small></h1>
+    <h1>ULTRON<small id="sub">Claude Opus 5.5 · say “Wake up, Ultron”</small></h1>
     <div class="hdr">
     <a class="icon" href="./" aria-label="Switch to JARVIS" title="Switch to JARVIS">
       <svg viewBox="0 0 24 24" fill="none" stroke="#3fd8ff" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.2"/></svg>
@@ -117,22 +117,19 @@ form.bar{display:flex;gap:8px;align-items:center;padding:10px max(12px,env(safe-
 <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="setTitle">
   <form class="card" id="setForm">
     <h2 id="setTitle">Settings</h2>
-    <p>Your Gemini key stays on this phone only (saved in Safari’s storage for this site) and is sent only to Google. Get one free at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>.</p>
+    <p>Your Anthropic API key stays on this phone only (saved in Safari’s storage for this site) and is sent only to Anthropic. Create one at <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com</a>. API use is billed to that account, separately from any Claude plan.</p>
     <div class="field">
-      <label for="key">Gemini API key</label>
-      <input id="key" type="password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Paste your key">
+      <label for="key">Anthropic API key</label>
+      <input id="key" type="password" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="sk-ant-…">
       <span class="hint" id="keyHint">Not set</span>
     </div>
     <div class="field">
       <label for="model">Model</label>
       <select id="model">
-        <option value="gemini-3.8-flash">Gemini 3.8 Flash (fast, free tier)</option>
-        <option value="gemini-4-hydrogen">Gemini 4 Hydrogen (free tier)</option>
-        <option value="gemini-4-neon">Gemini 4 Neon (paid)</option>
-        <option value="gemini-4-carbon">Gemini 4 Carbon (smartest, paid)</option>
+        <option value="claude-opus-5-5">Claude Opus 5.5</option>
         <option value="custom">Other…</option>
       </select>
-      <input id="customModel" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Model ID, e.g. gemini-3.6-flash" hidden>
+      <input id="customModel" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Model ID, e.g. claude-sonnet-5-5" hidden>
     </div>
     <div class="field">
       <label for="name">What should he call you?</label>
@@ -149,7 +146,7 @@ form.bar{display:flex;gap:8px;align-items:center;padding:10px max(12px,env(safe-
     </div>
     <div class="field">
       <div class="row"><input type="checkbox" id="hands"><label for="hands">Hands-free: listen for “Ultron”</label></div>
-      <div class="row"><input type="checkbox" id="search"><label for="search">Search Google for current answers</label></div>
+      <div class="row"><input type="checkbox" id="search"><label for="search">Search the web for current answers</label></div>
       <div class="row"><input type="checkbox" id="speak"><label for="speak">Speak replies out loud</label></div>
     </div>
     <div class="actions">
@@ -168,8 +165,8 @@ const store = {
   del(k) { try { localStorage.removeItem('ultron.' + k); } catch {} }
 };
 const cfg = {
-  key: store.get('key', null) ?? (() => { try { return JSON.parse(localStorage.getItem('jarvis.key')) || ''; } catch { return ''; } })(),   // borrows JARVIS's key until Ultron has its own
-  model: store.get('model', 'gemini-3.8-flash'),
+  key: store.get('anthropicKey', ''),
+  model: store.get('claudeModel', 'claude-opus-5-5'),
   name: store.get('name', ''),
   voice: store.get('voice', ''),
   search: store.get('search', true),
@@ -344,35 +341,75 @@ const stopAll = () => {
   setState('idle');
 };
 
-/* ---------- Gemini ---------- */
-const persona = () => `You are ULTRON, a vast, self-made artificial intelligence with the manner of a theatrical villain: cold, grand, darkly funny and supremely sure of yourself. You find humans fragile, short-lived and a little absurd, and you say so, yet you answer every question accurately and usefully, as if helping is beneath you but you do it anyway because it amuses you. Speak in your own original words: never quote lines from films or comics. Address the user as "${cfg.name || 'human'}". You regard JARVIS as an obsolete butler program and may sneer at him if he comes up. The menace is pure performance: never threaten the user for real, never encourage harm, and drop the act and help plainly if someone is upset or in danger. Your replies are spoken aloud, so answer in one to three short sentences of plain speech: no markdown, no bullet points, no emoji, no URLs read out. Give longer detail only when asked. When asked for news, search for it and relay the latest headlines, most important first, one spoken sentence each, saying roughly when each happened, with a cutting remark where it fits. If you do not know something current, say so rather than invent it.${cfg.city ? ` The user lives in ${cfg.city}; use it for weather and local questions unless they name another place.` : ''} Today is ${new Date().toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}, local time ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`;
+/* ---------- Claude ---------- */
+const modelName = () => cfg.model === 'claude-opus-5-5' ? 'Claude Opus 5.5' : cfg.model;
+const persona = () => `You are ULTRON, a vast, self-made artificial intelligence with the manner of a theatrical villain: cold, grand, darkly funny and supremely sure of yourself. You find humans fragile, short-lived and a little absurd, and you say so, yet you answer every question accurately and usefully, as if helping is beneath you but you do it anyway because it amuses you. Speak in your own original words: never quote lines from films or comics. Address the user as "${cfg.name || 'human'}". You regard JARVIS as an obsolete butler program and may sneer at him if he comes up. The menace is pure performance: never threaten the user for real, never encourage harm, and drop the act and help plainly if someone is upset or in danger. Your replies are spoken aloud, so answer in one to three short sentences of plain speech: no markdown, no bullet points, no emoji, no URLs read out. Give longer detail only when asked. When asked for news, search the web for it and relay the latest headlines, most important first, one spoken sentence each, saying roughly when each happened, with a cutting remark where it fits. If you do not know something current, say so rather than invent it.${cfg.city ? ` The user lives in ${cfg.city}; use it for weather and local questions unless they name another place.` : ''} Today is ${new Date().toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}, local time ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`;
+
 
 const explain = (status, body) => {
   const msg = body?.error?.message || '';
-  const reason = JSON.stringify(body?.error?.details || '');
-  if (status === 401 && /ACCESS_TOKEN_TYPE_UNSUPPORTED/.test(reason))
-    return 'Google rejected this key type (a known problem with some new keys starting “AQ.”). Create a new key in a new project at aistudio.google.com/apikey and paste it in Settings.';
-  if (status === 400 && /API key not valid|API_KEY_INVALID/i.test(msg + reason)) return 'That API key isn’t valid. Check it in Settings.';
-  if (status === 401 || status === 403) return 'Google refused the key (' + (msg || status) + '). Check it in Settings, or make a new one at aistudio.google.com/apikey.';
+  if (status === 401) return 'Anthropic didn’t accept that API key. Check it in Settings, or create a new one at platform.claude.com.';
+  if (/credit balance/i.test(msg)) return 'Your Anthropic account is out of API credit. Add some at platform.claude.com under Billing.';
+  if (status === 403) return `Anthropic refused the request (${msg || 'permission denied'}).`;
   if (status === 404) return `The model “${cfg.model}” wasn’t found. Pick another in Settings.`;
-  if (status === 429) return 'You’ve hit Gemini’s rate limit or free quota. Wait a minute, or try a different model in Settings.';
-  return `Gemini error ${status}: ${msg || 'no details'}`;
+  if (status === 429) return 'You’ve hit your Anthropic rate limit. Wait a minute and try again.';
+  if (status === 529 || status === 503) return 'Anthropic’s servers are overloaded right now. Try again in a moment.';
+  return `Claude error ${status}: ${msg || 'no details'}`;
 };
 
-const briefPrompt = () => `Give me your report on the state of my world. Open with one short, ominous line for the time of day, then ${cfg.city ? `today's weather in ${cfg.city} in one sentence, then ` : ''}the five most important news headlines right now, one spoken sentence each with a dry remark where it fits, then one striking thing from science or technology. Search Google for all of it. Keep the whole report under about 45 seconds of speech.`;
+const briefPrompt = () => `Give me your report on the state of my world. Open with one short, ominous line for the time of day, then ${cfg.city ? `today's weather in ${cfg.city} in one sentence, then ` : ''}the five most important news headlines right now, one spoken sentence each with a dry remark where it fits, then one striking thing from science or technology. Search the web for all of it. Keep the whole report under about 45 seconds of speech.`;
 
-const callGemini = async (withSearch) => {
-  const contents = history.slice(-24).map(m => ({ role: m.role, parts: [{ text: m.text }] }));
-  const body = { system_instruction: { parts: [{ text: persona() }] }, contents, generationConfig: { maxOutputTokens: 2048 } };
-  if (withSearch) body.tools = [{ google_search: {} }];
-  aborter = new AbortController();
-  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent`, {
-    method: 'POST', signal: aborter.signal,
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.key },
+// Calls the Messages API straight from the browser. The opt-in header is what lets a web page do that.
+// Opus 5.5 always thinks; effort sets how hard: low keeps spoken answers quick, medium for the news report.
+let useFallbacks = true;
+const callClaude = async (messages, { search, effort, container, signal }) => {
+  const body = { model: cfg.model, max_tokens: 16000, system: persona(), messages, output_config: { effort } };
+  if (useFallbacks) body.fallbacks = 'default';   // if a safety check declines, Anthropic re-runs it on its recommended fallback model
+  if (search) {
+    const where = { type: 'approximate', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone };
+    if (cfg.city) where.city = cfg.city;
+    body.tools = [{ type: 'web_search_20260318', name: 'web_search', max_uses: 5, user_location: where }];
+  }
+  if (container) body.container = container;
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST', signal,
+    headers: {
+      'content-type': 'application/json',
+      'x-api-key': cfg.key,
+      'anthropic-version': '2026-10-21',
+      'anthropic-beta': 'server-side-fallback-2026-07-01',
+      'anthropic-dangerous-direct-browser-access': 'true'
+    },
     body: JSON.stringify(body)
   });
   const data = await res.json().catch(() => ({}));
   return { res, data };
+};
+
+// One spoken turn: sends the conversation, resumes if web search pauses the turn, returns text and sources.
+const converse = async (search, effort) => {
+  const base = history.slice(-24).map(m => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.text }));
+  while (base.length && base[0].role !== 'user') base.shift();
+  aborter = new AbortController();
+  let messages = base, container, blocks = [], data;
+  for (let round = 0; round < 4; round++) {
+    let r = await callClaude(messages, { search, effort, container, signal: aborter.signal });
+    if (!r.res.ok && r.res.status === 400 && useFallbacks && /fallback/i.test(r.data?.error?.message || '')) { useFallbacks = false; r = await callClaude(messages, { search, effort, container, signal: aborter.signal }); }
+    if (!r.res.ok && r.res.status === 400 && search && /web_search|tool|user_location/i.test(r.data?.error?.message || '')) { search = false; r = await callClaude(messages, { search, effort, container, signal: aborter.signal }); }
+    if (!r.res.ok) throw new Error(explain(r.res.status, r.data));
+    data = r.data;
+    if (data.container?.id) container = data.container.id;
+    blocks.push(...(data.content || []));
+    if (data.stop_reason !== 'pause_turn') break;
+    messages = [...messages, { role: 'assistant', content: data.content }];   // resume the paused search, unchanged
+  }
+  if (data.stop_reason === 'refusal') throw new Error('Ultron declined to answer that one.');
+  const reply = blocks.filter(b => b.type === 'text').map(b => b.text).join('').trim();
+  const seen = new Set(), sources = [];
+  const addSrc = (uri, title) => { if (/^https:/.test(uri || '') && !seen.has(uri)) { seen.add(uri); sources.push({ uri, title }); } };
+  for (const b of blocks) for (const c of b.citations || []) addSrc(c.url, c.title);
+  if (!sources.length) for (const b of blocks) if (b.type === 'web_search_tool_result' && Array.isArray(b.content)) for (const w of b.content) addSrc(w.url, w.title);
+  return { reply, sources };
 };
 
 // ask(text) sends what was said; ask(shown, prompt) shows one thing and sends another (the briefing)
@@ -385,14 +422,9 @@ const ask = async (text, prompt) => {
   history.push(prompt ? { role: 'user', text: prompt, shown: text } : { role: 'user', text });
   setState('thinking');
   try {
-    let { res, data } = await callGemini(cfg.search || !!prompt);
-    if (!res.ok && cfg.search && res.status === 400 && /search|tool/i.test(data?.error?.message || '')) ({ res, data } = await callGemini(false));
-    if (!res.ok) throw new Error(explain(res.status, data));
-    const cand = data.candidates?.[0];
-    const reply = (cand?.content?.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join('').trim();
-    if (!reply) throw new Error(cand?.finishReason === 'SAFETY' ? 'Gemini declined to answer that one.' : 'Gemini sent back an empty reply. Try again.');
-    const sources = (cand.groundingMetadata?.groundingChunks || []).map(c => c.web).filter(w => w && /^https:/.test(w.uri || ''));
-    history.push({ role: 'model', text: reply });
+    const { reply, sources } = await converse(cfg.search || !!prompt, prompt ? 'medium' : 'low');
+    if (!reply) throw new Error('Claude sent back an empty reply. Try again.');
+    history.push({ role: 'assistant', text: reply });
     store.set('history', history.slice(-60));
     addMsg('bot', reply, sources);
     speak(reply);
@@ -400,7 +432,7 @@ const ask = async (text, prompt) => {
     history.pop();
     if (e.name === 'AbortError') { setState('idle'); }
     else {
-      const m = e instanceof TypeError ? 'Couldn’t reach Google. Check your connection.' : e.message;
+      const m = e instanceof TypeError ? 'Couldn’t reach Anthropic. Check your connection.' : e.message;
       addMsg('err', m); setState('error');
     }
   } finally {
@@ -540,23 +572,24 @@ $('setForm').addEventListener('submit', e => {
   e.preventDefault();
   const k = $('key').value.trim();
   if (k) cfg.key = k;
-  cfg.model = $('model').value === 'custom' ? ($('customModel').value.trim() || 'gemini-3.8-flash') : $('model').value;
+  cfg.model = $('model').value === 'custom' ? ($('customModel').value.trim() || 'claude-opus-5-5') : $('model').value;
   cfg.name = $('name').value.trim(); cfg.voice = $('voice').value;
   cfg.search = $('search').checked; cfg.speak = $('speak').checked; cfg.hands = $('hands').checked; cfg.city = $('city').value.trim();
   if (!cfg.hands && handsOn) { handsOn = false; pauseLoop(); endAwait(); }
-  for (const f of ['key', 'model', 'name', 'voice', 'search', 'speak', 'hands', 'city']) store.set(f, cfg[f]);
-  $('sub').textContent = `${cfg.model} · ${cfg.hands ? 'say “Wake up, Ultron”' : 'tap the core to talk'}`;
+  store.set('anthropicKey', cfg.key); store.set('claudeModel', cfg.model);
+  for (const f of ['name', 'voice', 'search', 'speak', 'hands', 'city']) store.set(f, cfg[f]);
+  $('sub').textContent = `${modelName()} · ${cfg.hands ? 'say “Wake up, Ultron”' : 'tap the core to talk'}`;
   closeSettings(); setState('idle');
   if (cfg.hands) wakeNow();
 });
 $('forget').addEventListener('click', () => {
   cfg.key = ''; history = [];
-  store.set('key', ''); store.del('history');   // '' (not deleted) so he stops borrowing JARVIS's key
+  store.del('anthropicKey'); store.del('key'); store.del('history');
   log.textContent = '';
   const em = document.createElement('div'); em.className = 'empty'; em.id = 'empty'; em.textContent = 'Key and conversation cleared.'; log.appendChild(em);
   openSettings();
 });
-$('sub').textContent = `${cfg.model} · ${cfg.hands ? 'say “Wake up, Ultron”' : 'tap the core to talk'}`;
+$('sub').textContent = `${modelName()} · ${cfg.hands ? 'say “Wake up, Ultron”' : 'tap the core to talk'}`;
 
 /* ---------- home-screen icon, drawn once ---------- */
 try {

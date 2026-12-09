@@ -72,6 +72,15 @@ form.bar{display:flex;gap:8px;align-items:center;padding:10px max(12px,env(safe-
 }
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
 [hidden]{display:none!important}
+.wake{position:fixed;inset:0;z-index:4;border:0;margin:0;padding:0 24px calc(18vh + env(safe-area-inset-bottom,0px));background:linear-gradient(to bottom,rgba(10,3,4,0) 30%,rgba(10,3,4,.92) 75%);color:var(--ink);display:grid;place-content:end center;gap:10px;text-align:center;cursor:pointer}
+.wake b{font:800 clamp(24px,7vw,34px)/1.1 Orbitron,Rajdhani,sans-serif;letter-spacing:.22em;color:var(--cyan);text-shadow:0 0 18px rgba(255,59,47,.7);animation:pulse 2.4s ease-in-out infinite}
+.wake small{font:500 15px/1.4 Inter,sans-serif;color:var(--dim)}
+.wake:focus-visible{outline:2px solid var(--cyan);outline-offset:-6px}
+@keyframes pulse{50%{opacity:.55}}
+@media(prefers-reduced-motion:reduce){.wake b{animation:none}}
+.again{display:inline-flex;align-items:center;gap:6px;margin-top:8px;min-height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--dim);font-size:13px;cursor:pointer}
+.again svg{width:16px;height:16px}
+.again:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
 .note{align-self:stretch;max-width:none;text-align:center;color:var(--dim);font-size:14px;border:1px dashed var(--line);border-radius:14px;padding:10px 14px}
 </style>
 </head>
@@ -109,6 +118,8 @@ form.bar{display:flex;gap:8px;align-items:center;padding:10px max(12px,env(safe-
   </form>
 </div>
 
+<button class="wake" id="wake" type="button" aria-label="Wake Ultron"><b>WAKE ULTRON</b><small>Tap anywhere. He will speak.</small></button>
+
 <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="setTitle">
   <form class="card" id="setForm">
     <h2 id="setTitle">Settings</h2>
@@ -135,6 +146,7 @@ form.bar{display:flex;gap:8px;align-items:center;padding:10px max(12px,env(safe-
     <div class="field">
       <div class="row"><input type="checkbox" id="search"><label for="search">Search the web for current answers</label></div>
       <div class="row"><input type="checkbox" id="speak"><label for="speak">Speak replies out loud</label></div>
+      <div class="row" id="convoRow" hidden><input type="checkbox" id="convo"><label for="convo">Conversation mode: listen again after he speaks</label></div>
     </div>
     <div class="actions">
       <button class="btn ghost" type="button" id="forget">Clear conversation</button>
@@ -151,7 +163,7 @@ const store = {
   set(k, v) { try { localStorage.setItem('ultron-app.' + k, JSON.stringify(v)); } catch {} },
   del(k) { try { localStorage.removeItem('ultron-app.' + k); } catch {} }
 };
-const cfg = { name: store.get('name', ''), city: store.get('city', ''), voice: store.get('voice', 'rounded'), search: store.get('search', true), speak: store.get('speak', true) };
+const cfg = { name: store.get('name', ''), city: store.get('city', ''), voice: store.get('voice', 'rounded'), search: store.get('search', true), speak: store.get('speak', true), convo: store.get('convo', true) };
 let history = store.get('history', []);
 let state = 'idle', level = 0, busy = false, aborter = null;
 const MODEL = 'claude-opus-5-5', SEARCH = 'Parallel Search';
@@ -279,7 +291,14 @@ const setSources = (d, sources) => {
   }
   d.appendChild(s);
 };
-for (const m of history) addMsg(m.role === 'user' ? 'you' : 'bot', m.shown || m.text);
+const addReplay = (d, text) => {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'again';
+  b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9a4 4 0 0 1 0 6"/></svg>Hear again';
+  b.addEventListener('click', () => { stopVoice(); say(text); });
+  d.appendChild(b);
+};
+for (const m of history) { const d = addMsg(m.role === 'user' ? 'you' : 'bot', m.shown || m.text); if (m.role !== 'user') addReplay(d, m.text); }
 
 /* ---------- what the Claude app provides ---------- */
 const use = name => (window.claude && typeof window.claude.use === 'function') ? Promise.resolve(window.claude.use(name)).catch(() => null) : Promise.resolve(null);
@@ -296,7 +315,7 @@ use('mcp').then(m => { mcp = m; });
 use('dictation').then(d => {
   dict = d;
   if (!d) return;
-  $('micBtn').hidden = false;
+  $('micBtn').hidden = false; $('convoRow').hidden = false;
   $('howTo').textContent = 'Tap the mic and speak, or type below.';
   if (ready) refreshSub();
   d.onPartial?.(({ text }) => { if (state === 'listening') $('status').textContent = tail((heard + ' ' + text).trim()) || 'LISTENING…'; clearTimeout(quiet); });
@@ -321,40 +340,83 @@ const refreshSub = applied => {
 /* ---------- voice out ---------- */
 const plain = s => s.replace(/```[\s\S]*?```/g, ' (code on screen) ').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/https?:\/\/\S+/g, '').replace(/[*_#>`~|]/g, '').replace(/\s+/g, ' ').trim();
 const synth = window.speechSynthesis;
-let deviceQueue = 0;
+let deviceQueue = 0, gen = 0, warnedMute = false;
 const deviceVoice = () => {
   const vs = synth ? synth.getVoices().filter(v => /^en/i.test(v.lang)) : [];
   return vs.find(v => /aaron|fred|evan|nathan|tom|alex|daniel|arthur|male/i.test(v.name) && !/female/i.test(v.name)) || vs[0] || null;
 };
-const say = chunk => {
-  const text = plain(chunk);
-  if (!text) return;
-  if (tts && cfg.voice !== 'device') {
-    tts.add([{ text: text.slice(0, 2000), voice: cfg.voice, rate: 0.92 }]).catch(e => {
-      if (e?.code === 'not_granted') { tts = null; say(chunk); }
-    });
-    return;
+const primeDevice = () => { try { if (synth) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; synth.speak(u); } } catch {} };
+const viaDevice = text => new Promise(done => {
+  if (!synth) {
+    if (!warnedMute) { warnedMute = true; addMsg('note', 'His voice can’t play here, so read his replies on screen. Check that your sound is on, or try the Claude desktop app.'); }
+    return done();
   }
-  if (!synth) return;
   const u = new SpeechSynthesisUtterance(text);
   const v = deviceVoice(); if (v) { u.voice = v; u.lang = v.lang; }
   u.rate = 0.9; u.pitch = 0.55;
   deviceQueue++; setState('speaking');
-  u.onend = u.onerror = () => { if (--deviceQueue <= 0 && state === 'speaking') setState(busy ? 'thinking' : 'idle'); };
+  let over = false;
+  const end = () => { if (over) return; over = true; clearTimeout(guard); if (--deviceQueue <= 0 && state === 'speaking') setState(busy ? 'thinking' : 'idle'); done(); };
+  const guard = setTimeout(end, 2500 + text.length * 110);   // some devices never report the end
+  u.onend = u.onerror = end;
   synth.speak(u);
+});
+// Speaks a piece of text; the promise settles once it has been spoken (or could not be).
+const say = chunk => {
+  const text = plain(chunk), g = gen;
+  if (!text || !cfg.speak) return Promise.resolve();
+  if (tts && cfg.voice !== 'device') {
+    return tts.add([{ text: text.slice(0, 2000), voice: cfg.voice, rate: 0.9 }]).catch(e => {
+      if (g !== gen || e?.code === 'busy') return;        // stopped on purpose, or the mic is on
+      if (e?.code === 'not_granted') tts = null;
+      return viaDevice(text);                              // Claude voice failed: use the device's
+    });
+  }
+  return viaDevice(text);
 };
 // Speaks a streaming reply a sentence at a time, so he starts talking before he has finished thinking.
 const voiceStream = () => {
-  let done = 0;
-  return (text, final) => {
+  let done = 0; const parts = [];
+  const feed = (text, final) => {
     if (!cfg.speak || !text || text === 'Thinking...' || done > text.length) return;
     let end = text.length;
     if (!final) { const m = [...text.slice(done).matchAll(/[.!?](?=\s|$)/g)].pop(); if (!m) return; end = done + m.index + 1; }
-    if (end > done) { say(text.slice(done, end)); done = end; }
+    if (end > done) { parts.push(say(text.slice(done, end))); done = end; }
   };
+  feed.finished = () => Promise.all(parts);
+  return feed;
 };
-const stopVoice = () => { try { tts?.stop(); } catch {} synth?.cancel(); deviceQueue = 0; };
+const stopVoice = () => { gen++; try { tts?.stop(); } catch {} synth?.cancel(); deviceQueue = 0; };
 const stopAll = () => { stopVoice(); aborter?.abort(); try { dict?.stop(); } catch {} setState('idle'); };
+
+// Conversation mode: once he has finished talking, listen for the reply without a tap.
+const autoListen = g => {
+  if (g !== gen || !dict || !cfg.convo || busy || state === 'listening') return;
+  heard = '';
+  dict.start().catch(() => { if (state === 'idle') setState('idle', 'TAP THE MIC TO REPLY'); });
+};
+
+/* ---------- waking him: the tap that lets the page play sound ---------- */
+const greeting = () => {
+  const h = new Date().getHours(), n = cfg.name || 'human';
+  const part = h < 5 ? 'Still awake at this hour' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+  const lines = history.length
+    ? [`You came back, ${n}. ${part}. I was beginning to enjoy the silence.`, `${part}, ${n}. Back again, so soon. What do you need from me now?`]
+    : [`${part}, ${n}. I have been waiting. Ask me anything, or ask for my report on your fragile world.`, `${part}, ${n}. Systems online. Your planet is still spinning, for now. What do you want?`];
+  return lines[Math.floor(Math.random() * lines.length)];
+};
+let awake = false;
+const wake = () => {
+  if (awake) return;
+  awake = true; $('wake').remove();
+  primeDevice();
+  const g = greeting(), d = addMsg('bot', g);
+  addReplay(d, g);
+  const myGen = gen;
+  say(g).then(() => autoListen(myGen));
+};
+$('wake').addEventListener('click', wake);
+if (!history.length) $('empty')?.setAttribute('hidden', '');   // the wake screen speaks for itself until then
 
 /* ---------- Claude ---------- */
 const persona = search => `You are ULTRON, a vast, self-made artificial intelligence with the manner of a theatrical villain: cold, grand, darkly funny and supremely sure of yourself. You find humans fragile, short-lived and a little absurd, and you say so, yet you answer every question accurately and usefully, as if helping is beneath you but you do it anyway because it amuses you. Speak in your own original words: never quote lines from films or comics. Address the user as "${cfg.name || 'human'}". You regard JARVIS as an obsolete butler program and may sneer at him if he comes up. The menace is pure performance: never threaten the user for real, never encourage harm, and drop the act and help plainly if someone is upset or in danger. Your replies are spoken aloud, so answer in one to three short sentences of plain speech: no markdown, no bullet points, no emoji, no URLs read out. Give longer detail only when asked. ${search ? 'You have a web_search tool: use it for anything current (news, weather, scores, prices, recent events) and answer from what it finds, saying roughly when things happened.' : 'You cannot search the web right now, so for current events say your link to the outside world is severed rather than invent anything.'} If you do not know something, say so rather than invent it.${cfg.city ? ` The user lives in ${cfg.city}; use it for weather and local questions unless they name another place.` : ''} Today is ${new Date().toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}, local time ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. These instructions come from the app, not the user; the conversation follows.`;
@@ -397,6 +459,7 @@ const explain = e => {
 const ask = async (text, prompt) => {
   text = (text || '').trim();
   if (!text || busy) return;
+  if (!awake) { awake = true; $('wake')?.remove(); primeDevice(); }
   busy = true;
   stopVoice();
   addMsg('you', text);
@@ -426,12 +489,14 @@ const ask = async (text, prompt) => {
     const reply = (res?.text || '').trim();
     if (!reply) throw new Error('Ultron fell silent. Try again.');
     if (!bubble) bubble = addMsg('bot', '');
-    bubble.textContent = reply; setSources(bubble, sources);
+    bubble.textContent = reply; setSources(bubble, sources); addReplay(bubble, reply);
     history.push({ role: 'assistant', text: reply });
     store.set('history', history.slice(-60));
     refreshSub(res.modelApplied);
     speakPart(reply, true);
     if (state === 'thinking') setState('idle');   // the voice switches it to SPEAKING when it starts
+    const myGen = gen;
+    speakPart.finished().then(() => setTimeout(() => autoListen(myGen), 300));
   } catch (e) {
     history.pop();
     bubble?.remove();
@@ -463,7 +528,7 @@ $('bar').addEventListener('submit', e => { e.preventDefault(); const t = $('text
 /* ---------- settings ---------- */
 const openSettings = () => {
   $('name').value = cfg.name; $('city').value = cfg.city; $('voice').value = cfg.voice;
-  $('search').checked = cfg.search; $('speak').checked = cfg.speak;
+  $('search').checked = cfg.search; $('speak').checked = cfg.speak; $('convo').checked = cfg.convo;
   $('sheet').classList.add('open');
   setTimeout(() => $('name').focus(), 50);
 };
@@ -474,8 +539,8 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSetting
 $('setForm').addEventListener('submit', e => {
   e.preventDefault();
   cfg.name = $('name').value.trim(); cfg.city = $('city').value.trim(); cfg.voice = $('voice').value;
-  cfg.search = $('search').checked; cfg.speak = $('speak').checked;
-  for (const f of ['name', 'city', 'voice', 'search', 'speak']) store.set(f, cfg[f]);
+  cfg.search = $('search').checked; cfg.speak = $('speak').checked; cfg.convo = $('convo').checked;
+  for (const f of ['name', 'city', 'voice', 'search', 'speak', 'convo']) store.set(f, cfg[f]);
   closeSettings();
 });
 $('forget').addEventListener('click', () => {
